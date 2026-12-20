@@ -2,6 +2,7 @@ import urllib
 from urllib.request import Request
 
 import networkx as nx
+import numpy as np
 
 import sys
 sys.path.insert(1, "../")
@@ -52,40 +53,88 @@ G.add_nodes_from(graph)
 print("ID of the light exactly in the middle of the grid:")
 print(nx.center(G))
 
-# this solution doesn't work...
+angles = []
+borders = []
+for node in graph:
+    if len(graph[node]) == 2:
+        angles.append(node)
+    elif len(graph[node]) == 3:
+        borders.append(node)
+
+side = []
+for node in angles:
+    dist = nx.shortest_path_length(G, source=angles[0], target=node)
+    side.append(dist)
+
+m = np.zeros((sorted(side)[2]+1,sorted(side)[1]+1), dtype=np.uint32)
+
+angles = [x for _, x in sorted(zip(side, angles))]
+A = angles[0]
+B = angles[1]
+C = angles[3]
+D = angles[2]
+
+row = nx.shortest_path(G, source=A, target=B)
+m[0,:] = row
+
+col = nx.shortest_path(G, source=A, target=D)
+m[:,0] = col
+
+row = nx.shortest_path(G, source=D, target=C)
+m[len(m[0,:])-1,:] = row
+
+col = nx.shortest_path(G, source=B, target=C)
+m[:,len(m[:,0])-1] = col
+
+for i in range(1,len(m[:,0])-1):
+    A = m[i,0]
+    B = m[i,len(m[:,0])-1]
+    row = nx.shortest_path(G, source=A, target=B)
+    m[i,:] = row
+
+print("Test the grid:", m[len(m[:,0])//2, len(m[0,:])//2])
 
 target = 2026
-coord = {
+coords = {
     1: [47, 30],
     2: [29, 59],
     3: [56, 35]
 }
 
 # target = 7
-# coord = {
+# coords = {
 #     1: [11, 20],
 #     2: [10, 22],
 #     3: [12, 20]
 # }
 
-sp = dict(nx.all_pairs_shortest_path(G))
-A = nx.shortest_path_length(G, source=1, target=target)
-B = nx.shortest_path_length(G, source=2, target=target)
-C = nx.shortest_path_length(G, source=3, target=target)
+for k in range(4):
+    rotated = np.rot90(m, k)
 
-def distance(p1, p2):
-    return abs(p1[0]-p2[0])+abs(p1[1]-p2[1])
+    for candidate in (rotated, np.fliplr(rotated)):
+        actual_coords = {}
 
-pos_coordinates = []
-for x in range(200):
-    for y in range(200):
-        p = (x, y)
+        for id, expected in coords.items():
+            points = np.argwhere(candidate == id)
+            actual_coords[id] = points[0]
 
-        if (distance(p, coord[1]) == A and
-            distance(p, coord[2]) == B and
-            distance(p, coord[3]) == C):
-            pos_coordinates.append(p)
+        if len(actual_coords) != len(coords):
+            continue
 
-print("Find ", len(pos_coordinates), "couples of coordinates")
-print("Coordinates of", target, ": ", pos_coordinates)
+        first_id = next(iter(coords))
+        offset = (np.array(coords[first_id]) - actual_coords[first_id])
 
+        valid = all(
+            np.array_equal(
+                actual_coords[id] + offset,
+                coords[id]
+            )
+            for id in coords
+        )
+
+        if valid:
+            target_actual_coord = np.argwhere(candidate == target).tolist()[0]
+            target_coord = target_actual_coord + offset
+            break
+    
+print("Coordinates of", target, ": ", target_coord)
